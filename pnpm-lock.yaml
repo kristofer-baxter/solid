@@ -470,13 +470,10 @@ importers:
 
   packages/chaos:
     dependencies:
-      '@solidjs/diagnostics':
-        specifier: workspace:*
-        version: link:../diagnostics
-    devDependencies:
       '@solidjs/signals':
         specifier: workspace:*
         version: link:../signals
+    devDependencies:
       '@types/node':
         specifier: ^25.0.8
         version: 25.6.0

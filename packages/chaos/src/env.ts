@@ -3,7 +3,7 @@ import type { Flight, ProfileConfig } from "./types.js";
 import type { Prng } from "./prng.js";
 import type { ResourceLedger } from "./ledger.js";
 import type { ChaosScheduler, InternalFlight } from "./scheduler.js";
-import { captureSite } from "./stack.js";
+import { captureSite, formatOwnerPath } from "./stack.js";
 
 export interface EnvPatchHandle {
   gate<T>(promise: PromiseLike<T>, label?: string): Promise<T>;
@@ -42,7 +42,9 @@ export function installEnvironmentPatches(params: {
   const origRemoveListener = eventTargetProto?.removeEventListener;
 
   let restored = false;
-  let nextHandleId = 1;
+  // Start virtual handles in a high sentinel range so they never collide with
+  // small sequential native timer/rAF IDs created before begin() or via ignore().
+  let nextHandleId = 1_000_000_000;
   let virtualTime = baseTime;
 
   const timerFlights = new Map<number, { flight: InternalFlight; resourceId: number }>();
@@ -111,7 +113,7 @@ export function installEnvironmentPatches(params: {
         label,
         site,
         owner,
-        ownerPath: "",
+        ownerPath: formatOwnerPath(owner),
         delayMs: 0,
         orderKey: undefined,
         createdAtStep: scheduler.steps,
@@ -298,7 +300,7 @@ export function installEnvironmentPatches(params: {
         label,
         site,
         owner,
-        ownerPath: "",
+        ownerPath: formatOwnerPath(owner),
         delayMs,
         orderKey: undefined,
         createdAtStep: scheduler.steps,
