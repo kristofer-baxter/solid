@@ -1,0 +1,101 @@
+{
+  "name": "@solidjs/chaos",
+  "version": "0.1.0",
+  "description": "Deterministic schedule fuzzer and runtime sanitizer for SolidJS: actively triggers race conditions from reactive antipatterns with shrinking, replay, and leak detection.",
+  "author": "SolidJS Contributors",
+  "license": "MIT",
+  "homepage": "https://solidjs.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/solidjs/solid.git",
+    "directory": "packages/chaos"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": ["./dist/vitest.js"],
+  "files": [
+    "dist",
+    "package.json"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./vitest": {
+      "types": "./dist/vitest.d.ts",
+      "default": "./dist/vitest.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    },
+    "./playwright": {
+      "types": "./dist/playwright.d.ts",
+      "default": "./dist/playwright.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "default": "./dist/protocol.js"
+    },
+    "./fast-check": {
+      "types": "./dist/fast-check.d.ts",
+      "default": "./dist/fast-check.js"
+    },
+    "./hydration": {
+      "types": "./dist/hydration.d.ts",
+      "default": "./dist/hydration.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "rimraf dist && tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "test:watch": "vitest watch tests"
+  },
+  "dependencies": {
+    "@solidjs/signals": "workspace:*"
+  },
+  "peerDependencies": {
+    "solid-js": "^2.0.4",
+    "vite": ">=5.0.0",
+    "vitest": ">=2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "solid-js": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.8",
+    "rimraf": "^5.0.1",
+    "solid-js": "workspace:*",
+    "typescript": "^6.0.3",
+    "vite": "^7.3.7",
+    "vitest": "^4.1.6"
+  },
+  "keywords": [
+    "solid",
+    "solidjs",
+    "chaos",
+    "fuzzing",
+    "race-conditions",
+    "testing",
+    "diagnostics"
+  ]
+}
