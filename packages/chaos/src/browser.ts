@@ -344,7 +344,7 @@ export function installChaosBridge(
     if (
       value !== null &&
       (typeof value === "object" || typeof value === "function") &&
-      "then" in (value as object)
+      typeof (value as { then?: unknown }).then === "function"
     ) {
       return session.env.gate(
         value as unknown as PromiseLike<Awaited<T>>,

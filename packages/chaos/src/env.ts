@@ -101,6 +101,28 @@ export function installEnvironmentPatches(params: {
     const owner = getOwner();
     const { site, stack } = captureSite(2);
 
+    // Check ignore() before registering so ignored flights never mark an earlier
+    // live flight from the same site as superseded.
+    if (
+      ignore &&
+      ignore({
+        id: -1,
+        kind,
+        label,
+        site,
+        owner,
+        ownerPath: "",
+        delayMs: 0,
+        orderKey: undefined,
+        createdAtStep: scheduler.steps,
+        aborted: false,
+        ownerDisposed: false,
+        supersededBy: null
+      })
+    ) {
+      return Promise.resolve(promise);
+    }
+
     return new Promise<T>((resolve, reject) => {
       let settled = false;
       let outcome: { ok: true; value: T } | { ok: false; error: unknown } | null = null;
@@ -136,13 +158,6 @@ export function installEnvironmentPatches(params: {
           }
         }
       });
-
-      if (shouldIgnore(flight)) {
-        scheduler.cancel(flight);
-        cleanupResource();
-        promise.then(resolve, reject);
-        return;
-      }
 
       if (signal) {
         const onAbort = () => {

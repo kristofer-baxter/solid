@@ -87,7 +87,7 @@ export function transformAwaitPoints(
       typeof n.argument.end === "number"
     ) {
       const argSrc = code.slice(n.argument.start, n.argument.end);
-      if (!argSrc.startsWith(`globalThis.${CHAOS_AT_GLOBAL}(`)) {
+      if (!argSrc.includes(CHAOS_AT_GLOBAL)) {
         const awaitOffset = typeof n.start === "number" ? n.start : n.argument.start;
         edits.push({
           start: n.argument.start,

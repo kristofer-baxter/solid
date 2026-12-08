@@ -27,6 +27,7 @@ interface SingleRunResult {
 
 async function executeRun(params: {
   seed: number;
+  randomSeed: number;
   config: ProfileConfig;
   options: ChaosOptions;
   body: (chaos: Chaos) => void | Promise<void>;
@@ -38,6 +39,7 @@ async function executeRun(params: {
 }): Promise<SingleRunResult> {
   const {
     seed,
+    randomSeed,
     config,
     options,
     body,
@@ -48,7 +50,10 @@ async function executeRun(params: {
     isBaseline
   } = params;
 
-  const prng = new Prng(seed);
+  const schedulerPrng = new Prng(seed);
+  // Dedicated PRNG for Math.random() seeded identically across baseline and
+  // perturbed runs so scheduler PRNG draws never cause false CHAOS_DIVERGENCE.
+  const envPrng = new Prng(randomSeed);
   const yieldMacrotask = createNativeMacrotaskYield();
   const ledger = new ResourceLedger();
   const oracleState: OracleState = {
@@ -59,7 +64,7 @@ async function executeRun(params: {
 
   const scheduler = new ChaosScheduler(
     config,
-    prng,
+    schedulerPrng,
     yieldMacrotask,
     options.ordered,
     replayChoices,
@@ -73,7 +78,7 @@ async function executeRun(params: {
   const env = installEnvironmentPatches({
     scheduler,
     ledger,
-    prng,
+    prng: envPrng,
     config,
     ignore: options.ignore,
     baseTime: options.baseTime ?? DEFAULT_BASE_TIME
@@ -165,6 +170,7 @@ async function executeRun(params: {
  */
 async function shrinkFailingSchedule(params: {
   initial: SingleRunResult;
+  randomSeed: number;
   config: ProfileConfig;
   options: ChaosOptions;
   body: (chaos: Chaos) => void | Promise<void>;
@@ -174,6 +180,7 @@ async function shrinkFailingSchedule(params: {
 }): Promise<SingleRunResult> {
   const {
     initial,
+    randomSeed,
     config,
     options,
     body,
@@ -201,6 +208,7 @@ async function shrinkFailingSchedule(params: {
 
     const res = await executeRun({
       seed: initial.seed,
+      randomSeed,
       config,
       options,
       body,
@@ -248,10 +256,12 @@ export async function withChaos(
   // Exact replay mode: run baseline (if needed for convergence/diagnostics), then exact replay.
   if (options.replay) {
     const spec = decodeReplay(options.replay);
+    const randomSeed = (options.seed ?? spec.seed) >>> 0;
     const baseline =
       config.checkConvergence || config.checkDiagnostics
         ? await executeRun({
             seed: spec.seed,
+            randomSeed,
             config: { ...config, policy: "fifo", faultProbability: 0 },
             options,
             body,
@@ -264,6 +274,7 @@ export async function withChaos(
 
     const run = await executeRun({
       seed: spec.seed,
+      randomSeed,
       config,
       options,
       body,
@@ -297,6 +308,7 @@ export async function withChaos(
   const baseline = needsBaseline
     ? await executeRun({
         seed: baseSeed,
+        randomSeed: baseSeed,
         config: { ...config, policy: "fifo", faultProbability: 0 },
         options,
         body,
@@ -315,6 +327,7 @@ export async function withChaos(
 
     const run = await executeRun({
       seed: runSeed,
+      randomSeed: baseSeed,
       config,
       options,
       body,
@@ -327,6 +340,7 @@ export async function withChaos(
       const finalRun = shouldShrink
         ? await shrinkFailingSchedule({
             initial: run,
+            randomSeed: baseSeed,
             config,
             options,
             body,

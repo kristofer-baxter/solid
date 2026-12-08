@@ -98,7 +98,8 @@ describe("scheduler, shrinking, replay, and hygiene", () => {
 
     const report = await withChaos(
       {
-        profile: "lifo-async",
+        profile: "full-fuzz",
+        runs: 4,
         seed: 777,
         baseTime: 1_700_000_000_000,
         observe: () => ({ r: Math.random(), t: Date.now() })
