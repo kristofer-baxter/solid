@@ -125,7 +125,7 @@ export function transformAwaitPoints(
       pos: edit.start,
       kind: "open",
       span,
-      text: `globalThis.${CHAOS_AT_GLOBAL}((`
+      text: `(globalThis.${CHAOS_AT_GLOBAL} ?? ((v) => v))((`
     });
     insertions.push({
       pos: edit.end,
@@ -195,8 +195,9 @@ export function solidChaosPlugin(options: SolidChaosViteOptions = {}): Plugin {
       ];
     },
 
-    transform(code, id) {
+    transform(code, id, options) {
       if (!awaitPoints) return null;
+      if (options?.ssr) return null;
       if (id.includes("node_modules") || id.startsWith("\0")) return null;
       const cleanId = id.split("?")[0] ?? id;
       if (!include.test(cleanId)) return null;

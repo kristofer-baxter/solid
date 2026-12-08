@@ -39,6 +39,8 @@ export function createNativeMacrotaskYield(): MacrotaskYield {
 
 export class ChaosScheduler {
   private nextId = 1;
+  private nextOwnerId = 1;
+  private ownerIds = new WeakMap<Owner, number>();
   private flights: InternalFlight[] = [];
   private latestBySiteOwner = new Map<string, InternalFlight>();
   private stepCount = 0;
@@ -140,10 +142,19 @@ export class ChaosScheduler {
       (flight as { orderKey: string | undefined }).orderKey = key;
     }
 
-    // Track supersession for A1 (same call-site + same owner launching a newer flight).
-    // Only flights of the same kind from the same site and owner supersede each other.
+    // Track supersession for A1 using Owner object identity (not display path)
+    // so sibling component/effect instances at the same call site do not
+    // falsely supersede each other while re-runs of the same owner do.
     if (params.kind === "fetch" || params.kind === "promise") {
-      const siteKey = `${params.kind}|${ownerPath}|${params.site}`;
+      let ownerId = 0;
+      if (params.owner !== null) {
+        ownerId = this.ownerIds.get(params.owner) ?? 0;
+        if (ownerId === 0) {
+          ownerId = this.nextOwnerId++;
+          this.ownerIds.set(params.owner, ownerId);
+        }
+      }
+      const siteKey = `${params.kind}|${ownerId}|${params.site}`;
       const prev = this.latestBySiteOwner.get(siteKey);
       if (prev && !prev.cancelled && !prev.aborted) {
         prev.supersededBy = flight;
@@ -172,27 +183,29 @@ export class ChaosScheduler {
 
   /**
    * Compute eligible ready flights while enforcing legal ordering invariants:
-   * - Flights sharing an `orderKey` must release in FIFO order.
+   * - Flights sharing an `orderKey` must release in FIFO order, even if a later
+   *   flight becomes ready while an earlier flight with the same key is still pending.
    * - Timers with strictly smaller `delayMs` must not be overtaken by timers
    *   with strictly larger `delayMs`.
    */
   private getEligible(): InternalFlight[] {
-    const ready = this.flights.filter(f => f.ready && !f.cancelled);
-    if (ready.length <= 1) return ready;
-
-    // Earliest flight per orderKey (FIFO preservation).
+    // Compute earliest non-cancelled flight per orderKey across ALL flights
+    // (including unready ones) so a faster later flight cannot overtake an
+    // earlier still-pending flight in the same ordered channel.
     const firstByOrderKey = new Map<string, InternalFlight>();
     let minTimerDelay = Infinity;
-    for (const f of ready) {
+    for (const f of this.flights) {
+      if (f.cancelled) continue;
       if (f.orderKey !== undefined && !firstByOrderKey.has(f.orderKey)) {
         firstByOrderKey.set(f.orderKey, f);
       }
-      if (f.kind === "timer" && f.delayMs < minTimerDelay) {
+      if (f.ready && f.kind === "timer" && f.delayMs < minTimerDelay) {
         minTimerDelay = f.delayMs;
       }
     }
 
-    return ready.filter(f => {
+    return this.flights.filter(f => {
+      if (!f.ready || f.cancelled) return false;
       if (f.orderKey !== undefined && firstByOrderKey.get(f.orderKey) !== f) {
         return false;
       }

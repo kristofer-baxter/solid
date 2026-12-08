@@ -209,4 +209,70 @@ describe("scheduler, shrinking, replay, and hygiene", () => {
     expect(replayed.ok).toBe(false);
     expect(replayed).toHaveChaosFinding("CHAOS_DIVERGENCE");
   });
+
+  it("does not falsely supersede flights from distinct sibling Owner instances at the same call site", async () => {
+    const { createSignal } = await import("@solidjs/signals");
+    const { createRoot: mkRoot } = await import("@solidjs/signals");
+
+    const launchInNewRoot = (
+      chaos: Parameters<Parameters<typeof withChaos>[1]>[0],
+      label: string
+    ) => {
+      let dispose!: () => void;
+      mkRoot(d => {
+        dispose = d;
+        const [, setVal] = createSignal<string | undefined>(undefined);
+        chaos.gate(Promise.resolve(label), label).then(v => setVal(v));
+      });
+      return dispose;
+    };
+
+    const report = await withChaos(
+      {
+        profile: "lifo-async"
+      },
+      async chaos => {
+        const d1 = launchInNewRoot(chaos, "row-1");
+        const d2 = launchInNewRoot(chaos, "row-2");
+        await chaos.settle();
+        d1();
+        d2();
+      }
+    );
+
+    expect(report).toHaveNoChaosFindings();
+  });
+
+  it("holds a faster later flight in an ordered channel while an earlier flight is still pending", async () => {
+    const order: string[] = [];
+
+    const report = await withChaos(
+      {
+        profile: "lifo-async",
+        ordered: f => (f.label.startsWith("ch:") ? "ch" : undefined),
+        observe: () => [...order]
+      },
+      async chaos => {
+        order.length = 0;
+        let resolveFirst!: (v: string) => void;
+        const firstRaw = new Promise<string>(r => {
+          resolveFirst = r;
+        });
+        const p1 = chaos.gate(firstRaw, "ch:1").then(v => order.push(v));
+        const p2 = chaos.gate(Promise.resolve("second"), "ch:2").then(v => order.push(v));
+
+        // Attempt a step while ch:1 is still unready and ch:2 is ready: ch:2 MUST NOT overtake ch:1.
+        const released = await chaos.step();
+        expect(released).toBeUndefined();
+        expect(order).toEqual([]);
+
+        resolveFirst("first");
+        await chaos.settle();
+        await Promise.all([p1, p2]);
+      }
+    );
+
+    expect(report).toHaveNoChaosFindings();
+    expect(report.baselineObservation).toEqual(["first", "second"]);
+  });
 });

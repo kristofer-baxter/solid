@@ -274,6 +274,30 @@ export function installEnvironmentPatches(params: {
       resourceId,
       currentFlight: null as InternalFlight | null
     };
+
+    if (
+      ignore &&
+      ignore({
+        id: -1,
+        kind: "interval",
+        label,
+        site,
+        owner,
+        ownerPath: "",
+        delayMs,
+        orderKey: undefined,
+        createdAtStep: scheduler.steps,
+        aborted: false,
+        ownerDisposed: false,
+        supersededBy: null
+      })
+    ) {
+      ledger.release(resourceId);
+      return (
+        origSetInterval as unknown as (...a: unknown[]) => ReturnType<typeof setInterval>
+      ).call(globalThis, handler, timeout, ...args);
+    }
+
     intervalStates.set(handleId, state);
 
     const scheduleTick = (tickIndex: number) => {
@@ -346,6 +370,12 @@ export function installEnvironmentPatches(params: {
           callback(virtualTime);
         }
       });
+
+      if (shouldIgnore(flight)) {
+        scheduler.cancel(flight);
+        ledger.release(resourceId);
+        return origRAF.call(globalThis, callback);
+      }
 
       rafFlights.set(handleId, { flight, resourceId });
       return handleId;

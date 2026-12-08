@@ -32,20 +32,20 @@ describe("Phase 2: Vite plugin & await-point transform", () => {
     expect(code).toContain(`const o = { await: 1 };`);
     expect(code).toContain(`for await (const chunk of stream)`);
     expect(code).toContain(
-      `const b = await globalThis.${CHAOS_AT_GLOBAL}((check()), "src/Profile.js:7") && ready;`
+      `const b = await (globalThis.${CHAOS_AT_GLOBAL} ?? ((v) => v))((check()), "src/Profile.js:7") && ready;`
     );
     expect(code).toContain(
-      `const c = await globalThis.${CHAOS_AT_GLOBAL}((getA()), "src/Profile.js:8") ?? fallback;`
+      `const c = await (globalThis.${CHAOS_AT_GLOBAL} ?? ((v) => v))((getA()), "src/Profile.js:8") ?? fallback;`
     );
     expect(code).toContain(
-      `const d = await globalThis.${CHAOS_AT_GLOBAL}((getA()), "src/Profile.js:9") + await globalThis.${CHAOS_AT_GLOBAL}((getB()), "src/Profile.js:9");`
+      `const d = await (globalThis.${CHAOS_AT_GLOBAL} ?? ((v) => v))((getA()), "src/Profile.js:9") + await (globalThis.${CHAOS_AT_GLOBAL} ?? ((v) => v))((getB()), "src/Profile.js:9");`
     );
     expect(code).toContain(
-      `const e = await globalThis.${CHAOS_AT_GLOBAL}((getA(await globalThis.${CHAOS_AT_GLOBAL}((getB()), "src/Profile.js:10"))), "src/Profile.js:10");`
+      `const e = await (globalThis.${CHAOS_AT_GLOBAL} ?? ((v) => v))((getA(await (globalThis.${CHAOS_AT_GLOBAL} ?? ((v) => v))((getB()), "src/Profile.js:10"))), "src/Profile.js:10");`
     );
   });
 
-  it("exposes virtual client module, HTML injection, and skips node_modules in transform", () => {
+  it("exposes virtual client module, HTML injection, skips node_modules and SSR modules in transform", () => {
     const plugin = solidChaosPlugin({ autoEnable: true, profile: "lifo-async", awaitPoints: true });
 
     const resolveId = plugin.resolveId as (id: string) => string | null;
@@ -53,7 +53,8 @@ describe("Phase 2: Vite plugin & await-point transform", () => {
     const transform = plugin.transform as (
       this: { parse: typeof parseAst },
       code: string,
-      id: string
+      id: string,
+      options?: { ssr?: boolean }
     ) => { code: string } | null;
     const ctx = { parse: parseAst };
 
@@ -70,6 +71,11 @@ describe("Phase 2: Vite plugin & await-point transform", () => {
         "async function f(){ const a = await foo(); }",
         "/app/node_modules/pkg/index.js"
       )
+    ).toBeNull();
+    expect(
+      transform.call(ctx, "async function f(){ const a = await foo(); }", "/app/src/App.js", {
+        ssr: true
+      })
     ).toBeNull();
     const transformed = transform.call(
       ctx,
