@@ -5,6 +5,7 @@ import { resolveProfile } from "./profiles.js";
 import { ResourceLedger } from "./ledger.js";
 import { ChaosScheduler, createNativeMacrotaskYield } from "./scheduler.js";
 import { installEnvironmentPatches } from "./env.js";
+import { installEffectOwnerTracker } from "./effectOwner.js";
 import {
   collectRunFindings,
   formatChaosReport,
@@ -75,13 +76,16 @@ async function executeRun(params: {
     }
   );
 
+  const effectOwners = installEffectOwnerTracker();
+
   const env = installEnvironmentPatches({
     scheduler,
     ledger,
     prng: envPrng,
     config,
     ignore: options.ignore,
-    baseTime: options.baseTime ?? DEFAULT_BASE_TIME
+    baseTime: options.baseTime ?? DEFAULT_BASE_TIME,
+    getEffectiveOwner: effectOwners.getEffectiveOwner
   });
 
   const writeOracles = installWriteOracles({
@@ -126,6 +130,7 @@ async function executeRun(params: {
     diagnostics = diagCapture ? diagCapture.stop() : [];
     writeOracles.restore();
     env.restore();
+    effectOwners.restore();
     if (diagnostics.some(d => d.code === "REACTIVITY_HALTED")) {
       resetErrorHalt();
     }

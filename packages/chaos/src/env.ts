@@ -1,4 +1,4 @@
-import { getOwner } from "@solidjs/signals";
+import { getOwner, type Owner } from "@solidjs/signals";
 import type { Flight, ProfileConfig } from "./types.js";
 import type { Prng } from "./prng.js";
 import type { ResourceLedger } from "./ledger.js";
@@ -24,8 +24,10 @@ export function installEnvironmentPatches(params: {
   config: ProfileConfig;
   ignore?: (flight: Flight) => boolean;
   baseTime: number;
+  getEffectiveOwner?: () => Owner | null;
 }): EnvPatchHandle {
   const { scheduler, ledger, prng, config, ignore, baseTime } = params;
+  const resolveOwner = params.getEffectiveOwner ?? getOwner;
 
   const origFetch = globalThis.fetch;
   const origSetTimeout = globalThis.setTimeout;
@@ -100,7 +102,7 @@ export function installEnvironmentPatches(params: {
     kind: "promise" | "fetch" = "promise",
     signal?: AbortSignal | null
   ): Promise<T> {
-    const owner = getOwner();
+    const owner = resolveOwner();
     const { site, stack } = captureSite(2);
 
     // Check ignore() before registering so ignored flights never mark an earlier
@@ -224,7 +226,7 @@ export function installEnvironmentPatches(params: {
   ): ReturnType<typeof setTimeout> => {
     const delayMs = Math.max(0, Number(timeout) || 0);
     const handleId = nextHandleId++;
-    const owner = getOwner();
+    const owner = resolveOwner();
     const { site, stack } = captureSite(1);
     const label = `setTimeout(${delayMs}ms)`;
     const resourceId = ledger.register("timer", label, site, stack, owner);
@@ -281,7 +283,7 @@ export function installEnvironmentPatches(params: {
   ): ReturnType<typeof setInterval> => {
     const delayMs = Math.max(0, Number(timeout) || 0);
     const handleId = nextHandleId++;
-    const owner = getOwner();
+    const owner = resolveOwner();
     const { site, stack } = captureSite(1);
     const label = `setInterval(${delayMs}ms)`;
     const resourceId = ledger.register("interval", label, site, stack, owner);
@@ -368,7 +370,7 @@ export function installEnvironmentPatches(params: {
   if (typeof origRAF === "function") {
     globalThis.requestAnimationFrame = (callback: FrameRequestCallback): number => {
       const handleId = nextHandleId++;
-      const owner = getOwner();
+      const owner = resolveOwner();
       const { site, stack } = captureSite(1);
       const label = "requestAnimationFrame";
       const resourceId = ledger.register("raf", label, site, stack, owner);
@@ -418,7 +420,7 @@ export function installEnvironmentPatches(params: {
       listener: EventListenerOrEventListenerObject | null,
       options?: boolean | AddEventListenerOptions
     ) {
-      const owner = getOwner();
+      const owner = resolveOwner();
       const once = typeof options === "object" && options !== null && Boolean(options.once);
       const signal = typeof options === "object" && options !== null ? options.signal : undefined;
 

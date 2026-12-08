@@ -12,6 +12,7 @@ import { resolveProfile } from "./profiles.js";
 import { ResourceLedger } from "./ledger.js";
 import { ChaosScheduler, createNativeMacrotaskYield } from "./scheduler.js";
 import { installEnvironmentPatches, type EnvPatchHandle } from "./env.js";
+import { installEffectOwnerTracker, type EffectOwnerTracker } from "./effectOwner.js";
 import {
   collectRunFindings,
   formatChaosReport,
@@ -39,6 +40,7 @@ interface ActiveSession {
   seed: number;
   scheduler: ChaosScheduler;
   ledger: ResourceLedger;
+  effectOwners: EffectOwnerTracker;
   env: EnvPatchHandle;
   writeOracles: WriteHookHandle;
   oracleState: OracleState;
@@ -231,12 +233,15 @@ export function installChaosBridge(
         clearInterval: globalThis.clearInterval.bind(globalThis)
       };
 
+      const effectOwners = installEffectOwnerTracker();
+
       const env = installEnvironmentPatches({
         scheduler,
         ledger,
         prng,
         config,
-        baseTime: options.baseTime ?? DEFAULT_BASE_TIME
+        baseTime: options.baseTime ?? DEFAULT_BASE_TIME,
+        getEffectiveOwner: effectOwners.getEffectiveOwner
       });
 
       const writeOracles = installWriteOracles({
@@ -253,6 +258,7 @@ export function installChaosBridge(
         seed,
         scheduler,
         ledger,
+        effectOwners,
         env,
         writeOracles,
         oracleState,
@@ -303,6 +309,7 @@ export function installChaosBridge(
         s.overlayDispose?.();
         s.writeOracles.restore();
         s.env.restore();
+        s.effectOwners.restore();
         if (diagnostics.some(d => d.code === "REACTIVITY_HALTED")) {
           resetErrorHalt();
         }

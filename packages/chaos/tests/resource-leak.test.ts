@@ -135,4 +135,36 @@ describe("A5: resource leak ledger", () => {
     expect(report).toHaveNoChaosFindings();
     target.removeEventListener("global-bus", handler);
   });
+
+  it("catches leaked EventTarget listener registered in createEffect callback flushed outside createRoot", async () => {
+    const target = new EventTarget();
+    let leakedHandler: (() => void) | undefined;
+
+    const report = await withChaos(
+      {
+        profile: "gentle"
+      },
+      async chaos => {
+        let dispose!: () => void;
+        createRoot(d => {
+          dispose = d;
+          createEffect(
+            () => undefined,
+            () => {
+              leakedHandler = () => {};
+              target.addEventListener("effect-ping", leakedHandler);
+            }
+          );
+        });
+        // Flush outside createRoot where getOwner() === null.
+        flush();
+        await chaos.settle();
+        dispose();
+      }
+    );
+
+    expect(report).toHaveChaosFinding("CHAOS_LEAK");
+    expect(report.summary).toContain('addEventListener("effect-ping")');
+    if (leakedHandler) target.removeEventListener("effect-ping", leakedHandler);
+  });
 });

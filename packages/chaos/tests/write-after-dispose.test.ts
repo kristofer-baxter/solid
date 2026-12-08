@@ -110,4 +110,38 @@ describe("A2: write after owner disposed", () => {
 
     expect(report).toHaveNoChaosFindings();
   });
+
+  it("catches write-after-dispose when flush() runs outside createRoot (getOwner() === null in effect callback)", async () => {
+    const report = await withChaos(
+      {
+        profile: "cleanup-stress"
+      },
+      async chaos => {
+        const [data, setData] = createSignal("init", { name: "data" });
+        let dispose!: () => void;
+
+        createRoot(d => {
+          dispose = d;
+          createEffect(
+            () => undefined,
+            () => {
+              // Runs outside createRoot where Solid 2.0 sets getOwner() === null.
+              void (async () => {
+                const val = await chaos.gate(Promise.resolve("late-value"), "effect-callback-load");
+                setData(val);
+              })();
+            }
+          );
+        });
+
+        // Flush outside createRoot, matching real Solid 2.0 microtask auto-flush.
+        flush();
+        dispose();
+        await chaos.settle();
+        expect(data()).toBe("late-value");
+      }
+    );
+
+    expect(report).toHaveChaosFinding("CHAOS_WRITE_AFTER_DISPOSE");
+  });
 });
