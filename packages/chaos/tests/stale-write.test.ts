@@ -184,4 +184,30 @@ describe("A1: stale-response overwrite", () => {
     expect(report).toHaveNoChaosFindings();
     expect(report.baselineObservation).toEqual(["m1", "m2"]);
   });
+
+  it("handles pre-aborted AbortSignal on fetch without unhandledRejection", async () => {
+    const restoreFetch = installMockFetch();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const report = await withChaos(
+        {
+          profile: "gentle"
+        },
+        async chaos => {
+          const ac = new AbortController();
+          ac.abort();
+          await expect(fetch("/api/aborted", { signal: ac.signal })).rejects.toThrow();
+          await chaos.settle();
+        }
+      );
+      await new Promise(r => setTimeout(r, 10));
+      expect(report).toHaveNoChaosFindings();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      restoreFetch();
+    }
+  });
 });

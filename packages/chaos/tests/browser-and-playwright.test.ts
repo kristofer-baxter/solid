@@ -116,4 +116,37 @@ describe("Phase 2: browser bridge & Playwright driver", () => {
 
     expect(order).toEqual(["second", "first"]);
   });
+
+  it("mounts overlay using native timers without polluting pending flights or leak counts", () => {
+    const origDoc = globalThis.document;
+    const fakeEl = () => ({
+      isConnected: true,
+      style: { cssText: "" },
+      textContent: "",
+      type: "",
+      setAttribute() {},
+      attachShadow() {
+        return fakeEl();
+      },
+      append() {},
+      appendChild() {},
+      addEventListener() {},
+      remove() {}
+    });
+    (globalThis as Record<string, unknown>).document = {
+      body: fakeEl(),
+      createElement: () => fakeEl()
+    };
+
+    try {
+      const bridge = installChaosBridge();
+      const status = bridge.begin({ profile: "lifo-async", overlay: true });
+      expect(status.pendingCount).toBe(0);
+      expect(status.leakCount).toBe(0);
+      const payload = bridge.end();
+      expect(payload.ok).toBe(true);
+    } finally {
+      (globalThis as Record<string, unknown>).document = origDoc;
+    }
+  });
 });

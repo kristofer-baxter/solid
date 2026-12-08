@@ -1,33 +1,47 @@
+import { parseAst } from "vite";
 import { solidChaosPlugin, transformAwaitPoints } from "../src/vite.js";
 import { CHAOS_AT_GLOBAL } from "../src/protocol.js";
 
 describe("Phase 2: Vite plugin & await-point transform", () => {
-  it("rewrites await expressions while skipping strings, comments, for-await, and member access", () => {
+  it("rewrites await expressions while preserving JS unary precedence, nesting, and skipping non-awaits", () => {
     const input = [
       `// await ignoredInComment()`,
       `const s = "await ignoredInString()";`,
       `const x = obj.await;`,
+      `const o = { await: 1 };`,
       `async function run(stream) {`,
       `  const a = await fetchUser(id());`,
-      `  const b = await (getProfile(a.id));`,
+      `  const b = await check() && ready;`,
+      `  const c = await getA() ?? fallback;`,
+      `  const d = await getA() + await getB();`,
+      `  const e = await getA(await getB());`,
       `  for await (const chunk of stream) {`,
       `    console.log(chunk);`,
       `  }`,
       `}`
     ].join("\n");
 
-    const { code, count } = transformAwaitPoints(input, "/app/src/Profile.tsx");
+    const { code, count } = transformAwaitPoints(input, "/app/src/Profile.js");
 
-    expect(count).toBe(2);
+    expect(count).toBe(7);
+    // Transformed code must remain 100% valid JS.
+    expect(() => parseAst(code)).not.toThrow();
     expect(code).toContain(`// await ignoredInComment()`);
     expect(code).toContain(`const s = "await ignoredInString()";`);
     expect(code).toContain(`const x = obj.await;`);
+    expect(code).toContain(`const o = { await: 1 };`);
     expect(code).toContain(`for await (const chunk of stream)`);
     expect(code).toContain(
-      `const a = await globalThis.${CHAOS_AT_GLOBAL}((fetchUser(id())), "src/Profile.tsx:5");`
+      `const b = await globalThis.${CHAOS_AT_GLOBAL}((check()), "src/Profile.js:7") && ready;`
     );
     expect(code).toContain(
-      `const b = await globalThis.${CHAOS_AT_GLOBAL}(((getProfile(a.id))), "src/Profile.tsx:6");`
+      `const c = await globalThis.${CHAOS_AT_GLOBAL}((getA()), "src/Profile.js:8") ?? fallback;`
+    );
+    expect(code).toContain(
+      `const d = await globalThis.${CHAOS_AT_GLOBAL}((getA()), "src/Profile.js:9") + await globalThis.${CHAOS_AT_GLOBAL}((getB()), "src/Profile.js:9");`
+    );
+    expect(code).toContain(
+      `const e = await globalThis.${CHAOS_AT_GLOBAL}((getA(await globalThis.${CHAOS_AT_GLOBAL}((getB()), "src/Profile.js:10"))), "src/Profile.js:10");`
     );
   });
 
@@ -36,7 +50,12 @@ describe("Phase 2: Vite plugin & await-point transform", () => {
 
     const resolveId = plugin.resolveId as (id: string) => string | null;
     const load = plugin.load as (id: string) => string | null;
-    const transform = plugin.transform as (code: string, id: string) => { code: string } | null;
+    const transform = plugin.transform as (
+      this: { parse: typeof parseAst },
+      code: string,
+      id: string
+    ) => { code: string } | null;
+    const ctx = { parse: parseAst };
 
     const resolved = resolveId("virtual:solid-chaos-client");
     expect(resolved).toBe("\0virtual:solid-chaos-client");
@@ -45,8 +64,18 @@ describe("Phase 2: Vite plugin & await-point transform", () => {
     expect(loaded).toContain("bootChaosFromUrl");
     expect(loaded).toContain("lifo-async");
 
-    expect(transform("const a = await foo();", "/app/node_modules/pkg/index.js")).toBeNull();
-    const transformed = transform("const a = await foo();", "/app/src/App.tsx");
+    expect(
+      transform.call(
+        ctx,
+        "async function f(){ const a = await foo(); }",
+        "/app/node_modules/pkg/index.js"
+      )
+    ).toBeNull();
+    const transformed = transform.call(
+      ctx,
+      "async function f(){ const a = await foo(); }",
+      "/app/src/App.js"
+    );
     expect(transformed?.code).toContain(CHAOS_AT_GLOBAL);
   });
 });

@@ -150,6 +150,12 @@ export function installEnvironmentPatches(params: {
           settled = true;
           cleanupResource();
           scheduler.cancel(flight, true);
+          // Drain any rejection from the underlying promise so pre-aborted signals
+          // never trigger an unhandledRejection in Node/browsers.
+          promise.then(
+            () => {},
+            () => {}
+          );
           const abortErr =
             signal.reason instanceof Error
               ? signal.reason

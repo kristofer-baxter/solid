@@ -468,6 +468,34 @@ importers:
         specifier: ^7.28.0
         version: 7.28.0
 
+  packages/chaos:
+    dependencies:
+      '@solidjs/diagnostics':
+        specifier: workspace:*
+        version: link:../diagnostics
+    devDependencies:
+      '@solidjs/signals':
+        specifier: workspace:*
+        version: link:../signals
+      '@types/node':
+        specifier: ^25.0.8
+        version: 25.6.0
+      rimraf:
+        specifier: ^5.0.1
+        version: 5.0.10
+      solid-js:
+        specifier: workspace:*
+        version: link:../solid
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vite:
+        specifier: ^7.3.7
+        version: 7.3.7(@types/node@25.6.0)(lightningcss@1.33.0)(terser@5.51.3)
+      vitest:
+        specifier: ^4.1.6
+        version: 4.1.6(@types/node@25.6.0)(@vitest/coverage-v8@4.1.6)(jsdom@25.0.1)(vite@7.3.7(@types/node@25.6.0)(lightningcss@1.33.0)(terser@5.51.3))
+
   packages/compiler:
     devDependencies:
       '@emnapi/core':

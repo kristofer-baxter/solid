@@ -167,4 +167,46 @@ describe("scheduler, shrinking, replay, and hygiene", () => {
 
     expect(report).toHaveChaosFinding("NO_OWNER_CLEANUP");
   });
+
+  it("keeps replay cursor aligned when a single-flight step precedes multi-flight steps", async () => {
+    let result = "";
+
+    const body = async (chaos: Parameters<Parameters<typeof withChaos>[1]>[0]) => {
+      result = "";
+      // Step 0: single flight alone, which spawns two racing flights when it lands.
+      const init = chaos.gate(Promise.resolve("init"), "init").then(() => {
+        chaos.gate(Promise.resolve("A"), "race-a").then(v => {
+          result += v;
+        });
+        chaos.gate(Promise.resolve("B"), "race-b").then(v => {
+          result += v;
+        });
+      });
+      await chaos.settle();
+      await init;
+    };
+
+    const report = await withChaos(
+      {
+        profile: "lifo-async",
+        observe: () => result
+      },
+      body
+    );
+
+    expect(report).toHaveChaosFinding("CHAOS_DIVERGENCE");
+    expect(report.replay).toBeDefined();
+
+    // Exact replay must reproduce the same divergence, not silently pass.
+    const replayed = await withChaos(
+      {
+        profile: "lifo-async",
+        replay: report.replay,
+        observe: () => result
+      },
+      body
+    );
+    expect(replayed.ok).toBe(false);
+    expect(replayed).toHaveChaosFinding("CHAOS_DIVERGENCE");
+  });
 });

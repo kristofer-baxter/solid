@@ -204,13 +204,14 @@ export class ChaosScheduler {
   }
 
   private pickIndex(eligible: InternalFlight[]): number {
-    if (eligible.length <= 1) return 0;
-
-    // Exact replay mode takes precedence.
+    // Always advance replayCursor on every step so single-flight steps stay
+    // aligned 1:1 with `recordedChoices` during replay and shrinking.
     if (this.replayChoices && this.replayCursor < this.replayChoices.length) {
       const requested = this.replayChoices[this.replayCursor++]!;
-      return Math.min(requested, eligible.length - 1);
+      return eligible.length <= 1 ? 0 : Math.min(requested, eligible.length - 1);
     }
+
+    if (eligible.length <= 1) return 0;
 
     switch (this.config.policy) {
       case "fifo":

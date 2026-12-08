@@ -1,4 +1,4 @@
-import type { Plugin } from "vite";
+import { parseAst, type Plugin } from "vite";
 import { CHAOS_AT_GLOBAL, CHAOS_ENDPOINT } from "./protocol.js";
 import type { Profile } from "./types.js";
 
@@ -29,165 +29,132 @@ export interface SolidChaosViteOptions {
 
 const DEFAULT_INCLUDE = /\.[cm]?[jt]sx?$/;
 
-function isIdentChar(ch: string | undefined): boolean {
-  return ch !== undefined && /[A-Za-z0-9_$]/.test(ch);
+interface AstNode {
+  type?: string;
+  start?: number;
+  end?: number;
+  argument?: AstNode;
+  [key: string]: unknown;
+}
+
+export type AstParser = (code: string) => unknown;
+
+function lineAtOffset(code: string, offset: number): number {
+  let line = 1;
+  for (let i = 0; i < offset && i < code.length; i++) {
+    if (code.charCodeAt(i) === 10) line++;
+  }
+  return line;
 }
 
 /**
- * Lightweight lexer-aware rewrite of `await <expr>` →
- * `await globalThis.__SOLID_CHAOS_AT__((<expr>), "<file>:<line>")`.
+ * AST-based rewrite of every JS `AwaitExpression` (`await <arg>`) into
+ * `await globalThis.__SOLID_CHAOS_AT__((<arg>), "<file>:<line>")`.
  *
- * Skips strings, comments, `for await`, and member accesses like `obj.await`.
+ * Uses a real ESTree parser (Vite/Rollup's `this.parse` in the plugin) so
+ * operator precedence (`await a() && b`, `await a() ?? b`, `await a() + await b()`),
+ * nested awaits, strings, comments, `for await`, and `{ await: 1 }` property keys
+ * are all handled with full JS spec accuracy.
  */
-export function transformAwaitPoints(code: string, id: string): { code: string; count: number } {
+export function transformAwaitPoints(
+  code: string,
+  id: string,
+  parse: AstParser = parseAst
+): { code: string; count: number } {
   if (!code.includes("await")) return { code, count: 0 };
 
-  const shortFile = id.split("/").slice(-2).join("/");
-  let out = "";
-  let i = 0;
-  let line = 1;
-  let count = 0;
-  let lastNonWsToken = "";
-
-  const len = code.length;
-
-  const advance = (n = 1) => {
-    for (let k = 0; k < n && i < len; k++) {
-      if (code[i] === "\n") line++;
-      out += code[i++];
-    }
-  };
-
-  const readString = (quote: string) => {
-    advance(1);
-    while (i < len) {
-      const ch = code[i]!;
-      if (ch === "\\") {
-        advance(2);
-        continue;
-      }
-      if (ch === quote) {
-        advance(1);
-        return;
-      }
-      advance(1);
-    }
-  };
-
-  while (i < len) {
-    const ch = code[i]!;
-    const next = code[i + 1];
-
-    // Line comment
-    if (ch === "/" && next === "/") {
-      while (i < len && code[i] !== "\n") advance(1);
-      continue;
-    }
-
-    // Block comment
-    if (ch === "/" && next === "*") {
-      advance(2);
-      while (i < len && !(code[i] === "*" && code[i + 1] === "/")) advance(1);
-      if (i < len) advance(2);
-      continue;
-    }
-
-    // Strings
-    if (ch === "'" || ch === '"' || ch === "`") {
-      readString(ch);
-      lastNonWsToken = "string";
-      continue;
-    }
-
-    // Check for `await` keyword
-    if (
-      ch === "a" &&
-      code.startsWith("await", i) &&
-      !isIdentChar(code[i - 1]) &&
-      !isIdentChar(code[i + 5]) &&
-      lastNonWsToken !== "." &&
-      lastNonWsToken !== "for"
-    ) {
-      const awaitLine = line;
-      // Consume `await` and following horizontal whitespace.
-      let j = i + 5;
-      while (j < len && (code[j] === " " || code[j] === "\t")) j++;
-
-      // Find end of awaited expression at nesting depth 0.
-      const exprStart = j;
-      let depth = 0;
-      while (j < len) {
-        const c = code[j]!;
-        const c2 = code[j + 1];
-        if (c === "/" && c2 === "/") break;
-        if (c === "'" || c === '"' || c === "`") {
-          const q = c;
-          j++;
-          while (j < len) {
-            if (code[j] === "\\") {
-              j += 2;
-              continue;
-            }
-            if (code[j] === q) {
-              j++;
-              break;
-            }
-            j++;
-          }
-          continue;
-        }
-        if (c === "(" || c === "[" || c === "{") {
-          depth++;
-          j++;
-          continue;
-        }
-        if (c === ")" || c === "]" || c === "}") {
-          if (depth === 0) break;
-          depth--;
-          j++;
-          continue;
-        }
-        if (depth === 0 && (c === ";" || c === "," || c === "\n")) {
-          break;
-        }
-        j++;
-      }
-
-      const expr = code.slice(exprStart, j).trim();
-      if (expr.length > 0 && !expr.includes(CHAOS_AT_GLOBAL)) {
-        const loc = JSON.stringify(`${shortFile}:${awaitLine}`);
-        out += `await globalThis.${CHAOS_AT_GLOBAL}((${expr}), ${loc})`;
-        for (let k = i; k < j; k++) {
-          if (code[k] === "\n") line++;
-        }
-        i = j;
-        count++;
-        lastNonWsToken = ")";
-        continue;
-      }
-    }
-
-    // Track last non-whitespace token to distinguish `for await` and `obj.await`.
-    if (isIdentChar(ch)) {
-      const start = i;
-      while (i < len && isIdentChar(code[i])) advance(1);
-      lastNonWsToken = code.slice(start, i);
-      continue;
-    }
-
-    if (ch !== " " && ch !== "\t" && ch !== "\r" && ch !== "\n") {
-      lastNonWsToken = ch;
-    }
-    advance(1);
+  let ast: unknown;
+  try {
+    ast = parse(code);
+  } catch {
+    return { code, count: 0 };
   }
 
-  return { code: out, count };
+  const shortFile = id.split("/").slice(-2).join("/");
+  const edits: Array<{ start: number; end: number; line: number }> = [];
+
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    const n = node as AstNode;
+    if (
+      n.type === "AwaitExpression" &&
+      n.argument &&
+      typeof n.argument.start === "number" &&
+      typeof n.argument.end === "number"
+    ) {
+      const argSrc = code.slice(n.argument.start, n.argument.end);
+      if (!argSrc.startsWith(`globalThis.${CHAOS_AT_GLOBAL}(`)) {
+        const awaitOffset = typeof n.start === "number" ? n.start : n.argument.start;
+        edits.push({
+          start: n.argument.start,
+          end: n.argument.end,
+          line: lineAtOffset(code, awaitOffset)
+        });
+      }
+    }
+    for (const key of Object.keys(n)) {
+      if (key === "type" || key === "start" || key === "end" || key === "loc" || key === "range") {
+        continue;
+      }
+      visit(n[key]);
+    }
+  };
+
+  visit(ast);
+  if (edits.length === 0) return { code, count: 0 };
+
+  // Emit open/close boundary insertions and apply from right to left so nested
+  // AwaitExpressions (including `await a(await b())` and `await await x()`)
+  // splice cleanly without invalidating any earlier offset.
+  interface Insertion {
+    pos: number;
+    kind: "open" | "close";
+    /** Larger span closes first (placed rightmost) and opens first (placed leftmost). */
+    span: number;
+    text: string;
+  }
+  const insertions: Insertion[] = [];
+  for (const edit of edits) {
+    const loc = JSON.stringify(`${shortFile}:${edit.line}`);
+    const span = edit.end - edit.start;
+    insertions.push({
+      pos: edit.start,
+      kind: "open",
+      span,
+      text: `globalThis.${CHAOS_AT_GLOBAL}((`
+    });
+    insertions.push({
+      pos: edit.end,
+      kind: "close",
+      span,
+      text: `), ${loc})`
+    });
+  }
+
+  insertions.sort((a, b) => {
+    if (b.pos !== a.pos) return b.pos - a.pos;
+    if (a.kind !== b.kind) return a.kind === "close" ? -1 : 1;
+    // At the same pos: for closes, outer (larger span) inserts first so inner ends up to its left;
+    // for opens, inner (smaller span) inserts first so outer ends up to its left.
+    return a.kind === "close" ? b.span - a.span : a.span - b.span;
+  });
+
+  let out = code;
+  for (const ins of insertions) {
+    out = out.slice(0, ins.pos) + ins.text + out.slice(ins.pos);
+  }
+
+  return { code: out, count: edits.length };
 }
 
 /**
  * Vite dev plugin for `@solidjs/chaos`:
  * - Boots the in-page bridge + Shadow-DOM overlay on `?chaos=...` (or always when `autoEnable: true`)
- * - Optionally instruments `await` expressions (`awaitPoints: true`)
+ * - Optionally instruments `await` expressions (`awaitPoints: true`) using Vite's AST parser
  * - Exposes `/__solid/chaos` status endpoint on the dev server
  */
 export function solidChaosPlugin(options: SolidChaosViteOptions = {}): Plugin {
@@ -200,6 +167,7 @@ export function solidChaosPlugin(options: SolidChaosViteOptions = {}): Plugin {
   return {
     name: "solid-chaos",
     apply: "serve",
+    enforce: "post",
 
     resolveId(id) {
       if (id === VIRTUAL_CLIENT_ID) return RESOLVED_VIRTUAL_CLIENT_ID;
@@ -232,7 +200,7 @@ export function solidChaosPlugin(options: SolidChaosViteOptions = {}): Plugin {
       if (id.includes("node_modules") || id.startsWith("\0")) return null;
       const cleanId = id.split("?")[0] ?? id;
       if (!include.test(cleanId)) return null;
-      const res = transformAwaitPoints(code, cleanId);
+      const res = transformAwaitPoints(code, cleanId, src => this.parse(src));
       return res.count > 0 ? { code: res.code, map: null } : null;
     },
 

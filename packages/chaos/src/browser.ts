@@ -62,14 +62,22 @@ function toSerializable<T>(value: T): T {
   );
 }
 
+export interface OverlayTimers {
+  setInterval: typeof globalThis.setInterval;
+  clearInterval: typeof globalThis.clearInterval;
+}
+
 /**
  * Mount a compact Shadow-DOM HUD overlay in the browser for interactive
  * dogfooding (profile, replay token, pending flights, leaks, Step / Settle).
  */
-export function mountChaosOverlay(bridge: ChaosBridge): () => void {
+export function mountChaosOverlay(bridge: ChaosBridge, timers?: OverlayTimers): () => void {
   if (typeof document === "undefined" || !document.body) {
     return () => {};
   }
+
+  const nativeSetInterval = timers?.setInterval ?? globalThis.setInterval.bind(globalThis);
+  const nativeClearInterval = timers?.clearInterval ?? globalThis.clearInterval.bind(globalThis);
 
   const host = document.createElement("div");
   host.setAttribute("data-solid-chaos-overlay", "");
@@ -130,16 +138,16 @@ export function mountChaosOverlay(bridge: ChaosBridge): () => void {
   document.body.appendChild(host);
   refresh();
 
-  // Refresh periodically using native timer captured before patching via microtask/rAF fallback.
+  // Refresh periodically using the native timer captured before patching so the
+  // overlay never registers itself into the chaos scheduler or leak ledger.
   const poll = () => {
     if (!host.isConnected) return;
     refresh();
   };
-  const origInterval = globalThis.setInterval;
-  const intervalId = origInterval ? origInterval(poll, 500) : undefined;
+  const intervalId = nativeSetInterval(poll, 500);
 
   return () => {
-    if (intervalId !== undefined) clearInterval(intervalId);
+    nativeClearInterval(intervalId);
     host.remove();
   };
 }
@@ -218,6 +226,11 @@ export function installChaosBridge(
         }
       );
 
+      const nativeTimers: OverlayTimers = {
+        setInterval: globalThis.setInterval.bind(globalThis),
+        clearInterval: globalThis.clearInterval.bind(globalThis)
+      };
+
       const env = installEnvironmentPatches({
         scheduler,
         ledger,
@@ -247,7 +260,7 @@ export function installChaosBridge(
       };
 
       if (options.overlay) {
-        session.overlayDispose = mountChaosOverlay(bridge);
+        session.overlayDispose = mountChaosOverlay(bridge, nativeTimers);
       }
 
       return getStatus();
