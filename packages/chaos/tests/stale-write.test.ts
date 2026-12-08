@@ -210,4 +210,54 @@ describe("A1: stale-response overwrite", () => {
       restoreFetch();
     }
   });
+
+  it("does not report false CHAOS_STALE_WRITE on clean sequential refetches triggered by a completed flight", async () => {
+    const restoreFetch = installMockFetch();
+    try {
+      let lastUrl: string | undefined;
+
+      const report = await withChaos(
+        {
+          profile: "lifo-async",
+          observe: () => lastUrl
+        },
+        async chaos => {
+          lastUrl = undefined;
+          let dispose!: () => void;
+          createRoot(d => {
+            dispose = d;
+            const [page, setPage] = createSignal(1);
+            const [, setLoading] = createSignal(false);
+
+            createEffect(
+              () => page(),
+              p => {
+                const ac = new AbortController();
+                setLoading(true);
+                fetch(`/api/page/${p}`, { signal: ac.signal })
+                  .then(r => r.json())
+                  .then((data: { url: string }) => {
+                    if (ac.signal.aborted) return;
+                    lastUrl = data.url;
+                    setLoading(false);
+                    if (p === 1) setPage(2);
+                  })
+                  .catch(() => {});
+                return () => ac.abort();
+              }
+            );
+          });
+
+          flush();
+          await chaos.settle();
+          dispose();
+        }
+      );
+
+      expect(report).toHaveNoChaosFindings();
+      expect(report.baselineObservation).toBe("/api/page/2");
+    } finally {
+      restoreFetch();
+    }
+  });
 });

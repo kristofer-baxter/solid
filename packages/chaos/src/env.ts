@@ -213,8 +213,11 @@ export function installEnvironmentPatches(params: {
             ? input.href
             : (input as Request).url;
       const label = `fetch ${url}`;
+      const signal =
+        init?.signal ??
+        (typeof Request !== "undefined" && input instanceof Request ? input.signal : undefined);
       const rawPromise = origFetch.call(globalThis, input, init);
-      return gatePromise(rawPromise, label, "fetch", init?.signal);
+      return gatePromise(rawPromise, label, "fetch", signal);
     }) as typeof fetch;
   }
 

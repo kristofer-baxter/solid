@@ -16,6 +16,7 @@ export interface InternalFlight {
   aborted: boolean;
   supersededBy: InternalFlight | null;
   ready: boolean;
+  released: boolean;
   cancelled: boolean;
   release: (fault?: Error) => void;
 }
@@ -133,6 +134,7 @@ export class ChaosScheduler {
       aborted: false,
       supersededBy: null,
       ready: params.readyImmediately ?? false,
+      released: false,
       cancelled: false,
       release: params.release
     };
@@ -156,7 +158,7 @@ export class ChaosScheduler {
       }
       const siteKey = `${params.kind}|${ownerId}|${params.site}`;
       const prev = this.latestBySiteOwner.get(siteKey);
-      if (prev && !prev.cancelled && !prev.aborted) {
+      if (prev && !prev.released && !prev.cancelled && !prev.aborted) {
         prev.supersededBy = flight;
       }
       this.latestBySiteOwner.set(siteKey, flight);
@@ -322,6 +324,7 @@ export class ChaosScheduler {
     }
 
     this.active = chosen;
+    chosen.released = true;
     this.hooks?.onBeforeRelease?.(publicFlight);
     try {
       chosen.release(fault);
